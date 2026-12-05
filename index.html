@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>দৈনিক হিসেব</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f2f4f3;color:#1c2321}
+main{max-width:480px;margin:auto;padding:16px}
+h1{font-size:22px;margin:4px 0 12px}
+h2{font-size:16px;margin:20px 0 8px}
+.card{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 3px #0001}
+.main{background:#0f6b4f;color:#fff;margin-bottom:8px}
+.main b{font-size:30px;display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid b{display:block;font-size:18px}
+small{color:#68736f}.main small{color:#d5eee5}
+input,select,button{width:100%;font:inherit;padding:10px;border:1px solid #ccd5d1;border-radius:8px;background:#fff;color:inherit}
+form{display:grid;gap:8px}
+button{cursor:pointer}
+.primary{background:#0f6b4f;color:#fff;border:0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
+.row:last-child{border:0}
+.row button{width:auto;padding:4px 10px;color:#b3261e}
+.plus{color:#0f6b4f}.minus{color:#b3261e}
+.amt{margin-left:auto;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>দৈনিক হিসেব</h1>
+
+<div class="card main"><small>হাতে বাকি আছে</small><b id="balance"></b></div>
+<div class="grid">
+  <div class="card"><small>মোট সঞ্চয়</small><b id="savings"></b></div>
+  <div class="card"><small>ঋণ বাকি</small><b id="debt"></b></div>
+</div>
+
+<h2>নতুন হিসেব</h2>
+<form id="form" class="card">
+  <select id="type">
+    <option value="expense">খরচ</option>
+    <option value="income">আয় / বেতন</option>
+    <option value="save">সঞ্চয়ে রাখলাম</option>
+    <option value="unsave">সঞ্চয় থেকে তুললাম</option>
+    <option value="borrow">ঋণ নিলাম</option>
+    <option value="repay">ঋণ শোধ দিলাম</option>
+  </select>
+  <input id="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="টাকার পরিমাণ" required>
+  <input id="note" placeholder="কোথায় / কী বাবদ (যেমন: বাজার, ভাড়া)">
+  <input id="date" type="date" required>
+  <button class="primary">যোগ করুন</button>
+</form>
+
+<h2>মাসের হিসেব</h2>
+<input id="month" type="month">
+<div class="grid" style="margin-top:8px">
+  <div class="card"><small>এই মাসে আয়</small><b id="mIncome" class="plus"></b></div>
+  <div class="card"><small>এই মাসে খরচ</small><b id="mExpense" class="minus"></b></div>
+</div>
+
+<h2>কোথায় কত খরচ</h2>
+<div id="where" class="card"></div>
+
+<h2>লেনদেনের তালিকা</h2>
+<div id="list" class="card"></div>
+
+<h2>ব্যাকআপ</h2>
+<div class="grid">
+  <button id="export">ব্যাকআপ নামান</button>
+  <button id="importBtn">ব্যাকআপ ফেরত আনুন</button>
+</div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+</main>
+
+<script>
+const KEY = 'hisab-data-v1';
+const $ = id => document.getElementById(id);
+// type: [label, effect on cash, effect on savings, effect on debt]
+const TYPES = {
+  expense:['খরচ',-1,0,0], income:['আয়',1,0,0],
+  save:['সঞ্চয় জমা',-1,1,0], unsave:['সঞ্চয় তোলা',1,-1,0],
+  borrow:['ঋণ নেওয়া',1,0,1], repay:['ঋণ শোধ',-1,0,-1]
+};
+
+let items = [];
+try { items = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+const today = () => {
+  const d = new Date();
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+const taka = n => '৳' + (Math.round(n * 100) / 100).toLocaleString('en-IN');
+const total = i => items.reduce((s, t) => s + t.amount * TYPES[t.type][i], 0);
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(items)); }
+  catch (e) { alert('সেভ করা যায়নি! ব্রাউজারের স্টোরেজ চেক করুন।'); }
+}
+
+function row(left, right, cls, onDelete) {
+  const div = document.createElement('div');
+  div.className = 'row';
+  const a = document.createElement('div');
+  a.textContent = left;
+  const b = document.createElement('b');
+  b.textContent = right;
+  b.className = 'amt ' + cls;
+  div.append(a, b);
+  if (onDelete) {
+    const x = document.createElement('button');
+    x.textContent = '✕';
+    x.onclick = onDelete;
+    div.append(x);
+  }
+  return div;
+}
+
+function render() {
+  $('balance').textContent = taka(total(1));
+  $('savings').textContent = taka(total(2));
+  $('debt').textContent = taka(total(3));
+
+  const month = items.filter(t => t.date.startsWith($('month').value))
+                     .sort((a, b) => b.date.localeCompare(a.date));
+  const sum = type => month.filter(t => t.type === type).reduce((s, t) => s + t.amount, 0);
+  $('mIncome').textContent = taka(sum('income'));
+  $('mExpense').textContent = taka(sum('expense'));
+
+  const where = {};
+  month.filter(t => t.type === 'expense').forEach(t => {
+    const k = t.note || 'অন্যান্য';
+    where[k] = (where[k] || 0) + t.amount;
+  });
+  const w = Object.entries(where).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, taka(v), ''));
+  $('where').replaceChildren(...(w.length ? w : ['এখনো কোনো খরচ নেই']));
+
+  const l = month.map(t => {
+    const plus = TYPES[t.type][1] > 0;
+    return row(
+      `${t.date} · ${TYPES[t.type][0]}${t.note ? ' · ' + t.note : ''}`,
+      (plus ? '+' : '−') + taka(t.amount),
+      plus ? 'plus' : 'minus',
+      () => {
+        if (confirm('এই হিসেবটা মুছবেন?')) {
+          items = items.filter(i => i !== t);
+          save(); render();
+        }
+      });
+  });
+  $('list').replaceChildren(...(l.length ? l : ['এই মাসে কোনো লেনদেন নেই']));
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const amount = Number($('amount').value);
+  if (!(amount > 0)) return;
+  items.push({ type:$('type').value, amount, note:$('note').value.trim(), date:$('date').value });
+  save();
+  $('month').value = $('date').value.slice(0, 7);
+  $('amount').value = $('note').value = '';
+  render();
+};
+$('month').onchange = render;
+
+$('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(items)], { type:'application/json' }));
+  a.download = `hisab-backup-${today()}.json`;
+  a.click();
+};
+$('importBtn').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const ok = Array.isArray(data) && data.every(t =>
+      t && Object.hasOwn(TYPES, t.type) && t.amount > 0 && typeof t.amount === 'number' && typeof t.date === 'string');
+    if (!ok) throw new Error();
+    if (confirm('এখনকার সব হিসেব বদলে ব্যাকআপের হিসেব বসবে। ঠিক আছে?')) {
+      items = data; save(); render();
+    }
+  } catch (err) { alert('ব্যাকআপ ফাইলটা ঠিক নেই।'); }
+  e.target.value = '';
+};
+
+$('date').value = today();
+$('month').value = today().slice(0, 7);
+render();
+</script>
+</body>
+</html>
